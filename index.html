@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<title>Трекер цен Onliner</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#14171c;--mut:#6b7380;--bd:#e3e6ea;--ac:#2f6df6;--up:#d93f3f;--dn:#1f9d55;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--tx:#eceff4;--mut:#8a93a1;--bd:#262b33;--ac:#5b8cff;--up:#ff6b6b;--dn:#4cd48a;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:720px;margin:0 auto;padding:16px}h1{font-size:20px;margin:4px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0}
+.item{display:grid;grid-template-columns:1fr auto;gap:4px 12px}
+.sub{color:var(--mut);font-size:13px}.pr{font-size:20px;font-weight:700;text-align:right}.ch{font-size:13px;text-align:right}
+.up{color:var(--up)}.dn{color:var(--dn)}.hit{border-color:var(--dn)}a{color:inherit}
+.tot{font-size:17px;font-weight:600}.row{display:flex;gap:8px;flex-wrap:wrap}
+input,button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:9px 11px;min-width:0}
+input{flex:1 1 150px}button{cursor:pointer}button.p{background:var(--ac);border-color:var(--ac);color:#fff}
+button.g{color:var(--mut);padding:5px 10px}.act{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+#st{margin-top:8px;font-size:13px;color:var(--mut)}#set{display:none}
+</style></head><body><main>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>💻 Цены Onliner</h1>
+<div class="row"><button id="r">Обновить</button><button id="gear" title="Доступ к GitHub">⚙︎</button></div></div>
+<div class="sub" id="u"></div><div class="tot" id="t"></div>
+
+<div class="card">
+  <div class="row"><input id="lk" type="url" placeholder="Ссылка на товар с catalog.onliner.by" inputmode="url">
+  <input id="tg" type="number" inputmode="decimal" min="0" placeholder="Целевая цена (необяз.)" style="flex:0 1 150px">
+  <button class="p" id="add">Добавить</button></div>
+  <div id="st"></div>
+</div>
+
+<div class="card" id="set">
+  <div class="sub" style="margin-bottom:8px">Чтобы добавлять и удалять товары прямо отсюда, нужен токен GitHub (хранится только на этом устройстве). Инструкция — в README.</div>
+  <div class="row"><input id="rp" placeholder="владелец/репозиторий"><input id="tk" type="password" placeholder="github_pat_…" autocomplete="off">
+  <button class="p" id="sv">Сохранить</button></div>
+</div>
+
+<div id="l"></div></main>
+<script>
+const $=i=>document.getElementById(i),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const f=v=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(v);
+const e=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const ls={get:k=>{try{return localStorage.getItem(k)||""}catch{return""}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+const cfg=()=>({repo:ls.get("pt.repo")||(location.hostname.split(".")[0]+"/"+(location.pathname.split("/")[1]||"")),tok:ls.get("pt.tok")});
+let items=[],prices={items:{}};
+const st=t=>$("st").textContent=t||"";
+const keyOf=i=>i.key||(i.url?new URL(i.url).pathname.split("/").filter(Boolean)[2]:"")||i.id;
+const idOf=i=>i.id||keyOf(i);
+
+function sp(h){if(h.length<2)return"";const v=h.map(x=>x[1]),a=Math.min(...v),b=Math.max(...v),r=b-a||1,w=110,H=30;
+const d=v.map((y,i)=>(i?"L":"M")+(i/(v.length-1)*w).toFixed(1)+" "+(H-3-(y-a)/r*(H-6)).toFixed(1)).join(" ");
+return`<svg width="${w}" height="${H}"><path d="${d}" fill="none" stroke="${v.at(-1)<=v[0]?"var(--dn)":"var(--up)"}" stroke-width="2" stroke-linecap="round"/></svg>`}
+
+function render(){
+  let sum=0,cnt=0;
+  $("l").innerHTML=items.map(i=>{const p=prices.items[idOf(i)]||{},h=p.history||[];
+    const name=i.name||p.title||keyOf(i),cat=i.category||p.category||"Другое",url=p.url||i.url||"";
+    const link=url.startsWith("https://")?`<a href="${e(url)}" target="_blank" rel="noopener">${e(name)}</a>`:e(name);
+    const del=`<button class="g del" data-id="${e(idOf(i))}" style="margin-left:auto">Удалить</button>`;
+    if(!h.length)return`<div class="card item"><div><b>${link}</b><div class="sub">${e(cat)} · цены ещё нет / нет в продаже</div></div><div></div><div class="act">${del}</div></div>`;
+    const c=h.at(-1)[1],pv=h.length>1?h.at(-2)[1]:c,d=c-pv,hit=i.target&&c<=i.target;
+    if(i.inBuild!==false){sum+=c;cnt++}
+    return`<div class="card item ${hit?"hit":""}"><div><b>${link}</b>
+    <div class="sub">${e(cat)} · мин. ${f(Math.min(...h.map(x=>x[1])))} BYN${p.offers?` · ${p.offers} предл.`:""}${i.target?` · цель ${f(i.target)}`:""}${i.inBuild===false?" · вне сборки":""}</div>${hit?'<div class="dn sub">✅ достигла цели</div>':""}</div>
+    <div><div class="pr">${f(c)}</div><div class="ch ${d>0?"up":d<0?"dn":""}">${d>0?"▲":d<0?"▼":"•"} ${f(Math.abs(d))} (${(pv?d/pv*100:0).toFixed(1)}%)</div></div>
+    <div>${sp(h)}</div><div class="sub" style="text-align:right">${h.length} зап.</div><div class="act">${del}</div></div>`}).join("")||'<div class="card sub">Список пуст. Вставьте ссылку на товар выше.</div>';
+  $("t").textContent=cnt?`Итого сборка: ${f(sum)} BYN`:"";
+  $("u").textContent=prices.updated?"Обновлено: "+new Date(prices.updated).toLocaleString("ru-RU"):"Данных пока нет";
+}
+async function load(){
+  try{[items,prices]=await Promise.all([fetch("items.json",{cache:"no-store"}).then(r=>r.json()),fetch("prices.json",{cache:"no-store"}).then(r=>r.json())])}catch{}
+  render();
+}
+
+/* ---- GitHub API ---- */
+async function gh(path,opt={}){const{repo,tok}=cfg();
+  const r=await fetch(`https://api.github.com/repos/${repo}/${path}`,{...opt,headers:{Authorization:"Bearer "+tok,Accept:"application/vnd.github+json",...(opt.headers||{})}});
+  if(!r.ok){const m={401:"токен недействителен",403:"у токена нет нужных прав",404:"репозиторий/файл не найден (проверьте токен и имя репозитория)",409:"конфликт версий, повторите",422:"GitHub отклонил запись"}[r.status]||"";throw new Error(`GitHub ${r.status} ${m}`)}
+  return r}
+const fromB64=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g,"")),c=>c.charCodeAt(0)));
+const toB64=s=>{const u=new TextEncoder().encode(s);let b="";u.forEach(c=>b+=String.fromCharCode(c));return btoa(b)};
+async function getFile(p){const j=await(await gh("contents/"+p+"?ref=main",{cache:"no-store"})).json();return{data:JSON.parse(fromB64(j.content)),sha:j.sha}}
+async function putFile(p,data,sha,msg){await gh("contents/"+p,{method:"PUT",body:JSON.stringify({message:msg,content:toB64(JSON.stringify(data,null,1)),sha,branch:"main"})})}
+
+async function addItem(){
+  const raw=$("lk").value.trim();let u;
+  try{u=new URL(raw)}catch{return st("Это не ссылка. Скопируйте адрес товара из браузера.")}
+  const s=u.pathname.split("/").filter(Boolean);
+  if(u.hostname!=="catalog.onliner.by"||s.length<3)return st("Нужна ссылка вида https://catalog.onliner.by/категория/бренд/товар");
+  if(!cfg().tok){$("set").style.display="block";return st("Сначала сохраните токен GitHub (⚙︎).")}
+  const url="https://catalog.onliner.by/"+s.slice(0,3).join("/"),tg=parseFloat($("tg").value);
+  $("add").disabled=true;
+  try{
+    st("Добавляю в список…");
+    const f1=await getFile("items.json");
+    if(f1.data.some(i=>keyOf(i)===s[2])){st("Этот товар уже в списке.");return}
+    const it={url};if(tg>0)it.target=tg;
+    f1.data.push(it);await putFile("items.json",f1.data,f1.sha,"add "+s[2]);
+    items=f1.data;$("lk").value="";$("tg").value="";render();
+    await refresh();
+  }catch(err){st("Ошибка: "+err.message)}finally{$("add").disabled=false}
+}
+async function refresh(){
+  const prev=prices.updated||0;
+  st("Запускаю поиск цены…");
+  await gh("actions/workflows/update.yml/dispatches",{method:"POST",body:JSON.stringify({ref:"main"})});
+  for(let n=0;n<30;n++){
+    await sleep(8000);st(`Ищу цену на Onliner… ${(n+1)*8} с`);
+    const p=await getFile("prices.json");
+    if(p.data.updated>prev){prices=p.data;items=(await getFile("items.json")).data;render();return st("Готово ✓")}
+  }
+  st("Обновление идёт дольше обычного. Нажмите «Обновить» через минуту.");
+}
+$("l").onclick=async ev=>{
+  const b=ev.target.closest(".del");if(!b)return;
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent="Удалить"}},3000);return}
+  if(!cfg().tok){$("set").style.display="block";return st("Для удаления нужен токен GitHub (⚙︎).")}
+  try{const f1=await getFile("items.json");const n=f1.data.filter(i=>idOf(i)!==b.dataset.id);
+    await putFile("items.json",n,f1.sha,"remove "+b.dataset.id);items=n;render();st("Удалено")}catch(err){st("Ошибка: "+err.message)}
+};
+$("add").onclick=addItem;$("lk").addEventListener("keydown",ev=>{if(ev.key==="Enter")addItem()});
+$("gear").onclick=()=>{const s=$("set");s.style.display=s.style.display==="block"?"none":"block";$("rp").value=cfg().repo};
+$("sv").onclick=()=>{ls.set("pt.repo",$("rp").value.trim());if($("tk").value.trim())ls.set("pt.tok",$("tk").value.trim());$("tk").value="";$("set").style.display="none";st("Сохранено.")};
+$("r").onclick=async()=>{st("");await load();if(cfg().tok){try{await refresh()}catch(err){st("Ошибка: "+err.message)}}};
+load();
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
